@@ -1,0 +1,141 @@
+// VANTAGE / Access — MVP Schema
+// Core flow: Student claims project → submits → company approves → badge
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  COMPANY
+  ADMIN
+}
+
+enum ProjectStatus {
+  OPEN
+  CLOSED
+}
+
+enum ClaimStatus {
+  ACTIVE      // claimed, working
+  SUBMITTED   // awaiting review
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String?
+  emailVerified DateTime?
+  image         String?
+  role          Role
+  createdAt     DateTime  @default(now())
+
+  student  Student?
+  company  Company?
+  accounts Account[]
+  sessions Session[]
+}
+
+// NextAuth models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// --- VANTAGE Models ---
+
+model Student {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  name           String
+  school         String?
+  graduationYear Int?
+  hoursPerWeek   Int?     // availability
+  createdAt      DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claims Claim[]
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  name      String
+  orgInfo   String?  // basic org description
+  createdAt DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects Project[]
+}
+
+model Project {
+  id                String        @id @default(cuid())
+  companyId         String
+  title             String
+  description       String
+  deliverables      String        // what student must produce
+  acceptanceCriteria String       // clear criteria
+  pay               Decimal       @db.Decimal(10, 2)
+  deadline          DateTime
+  slots             Int           @default(1) // max students who can claim
+  status            ProjectStatus @default(OPEN)
+  createdAt         DateTime      @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  claims  Claim[]
+}
+
+model Claim {
+  id              String      @id @default(cuid())
+  projectId       String
+  studentId       String
+  status          ClaimStatus @default(ACTIVE)
+  processLog      String?     // required on submission
+  deliverableUrls String?     // JSON array of file URLs
+  submittedAt     DateTime?
+  reviewedAt      DateTime?
+  feedback        String?     // company feedback
+  createdAt       DateTime    @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+}
